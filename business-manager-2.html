@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="業務管理">
+<meta name="theme-color" content="#0F1117">
+<title>業務管理 WORK OS</title>
+<link rel="manifest" id="manifest-placeholder">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@300;400&display=swap" rel="stylesheet">
+<script>
+// Inline PWA manifest
+const manifest = {
+  name: "業務管理 WORK OS",
+  short_name: "業務管理",
+  start_url: ".",
+  display: "standalone",
+  background_color: "#0F1117",
+  theme_color: "#0F1117",
+  icons: [
+    { src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='32' fill='%230F1117'/%3E%3Ctext x='96' y='130' font-size='100' text-anchor='middle' fill='%234F6EF7'%3E⊞%3C/text%3E%3C/svg%3E", sizes: "192x192", type: "image/svg+xml" },
+    { src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='80' fill='%230F1117'/%3E%3Ctext x='256' y='350' font-size='280' text-anchor='middle' fill='%234F6EF7'%3E⊞%3C/text%3E%3C/svg%3E", sizes: "512x512", type: "image/svg+xml" }
+  ]
+};
+const blob = new Blob([JSON.stringify(manifest)], {type: 'application/json'});
+const manifestURL = URL.createObjectURL(blob);
+document.getElementById('manifest-placeholder').href = manifestURL;
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body, #root { height: 100%; height: 100dvh; overflow: hidden; }
+  body { background: #0F1117; color: #E8ECF5; font-family: 'IBM Plex Sans', 'Helvetica Neue', sans-serif; -webkit-tap-highlight-color: transparent; }
+  input, select, textarea, button { font-family: inherit; -webkit-appearance: none; }
+  select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238B93A8' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; padding-right: 28px !important; }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #252A38; border-radius: 2px; }
+  input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.6); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+const C = {
+  bg:"#0F1117",sur:"#171B26",bor:"#252A38",
+  acc:"#4F6EF7",accH:"#6B87FF",accD:"rgba(79,110,247,0.15)",
+  gld:"#F0A930",gldD:"rgba(240,169,48,0.15)",
+  grn:"#2DD6A0",grnD:"rgba(45,214,160,0.12)",
+  red:"#F05B5B",redD:"rgba(240,91,91,0.12)",
+  pur:"#A78BFA",purD:"rgba(167,139,250,0.15)",
+  txt:"#E8ECF5",txtM:"#8B93A8",txtD:"#4A5168",
+};
+const F = "'IBM Plex Sans','Helvetica Neue',sans-serif";
+const FM = "'IBM Plex Mono',monospace";
+const DTAGS = ["開発","会議","企画","営業","管理","その他"];
+const PRIS = ["高","中","低"];
+const PC = {高:C.red,中:C.gld,低:C.grn};
+const WT = [
+  {id:"work", label:"勤務",color:C.grn,dim:C.grnD},
+  {id:"weekly",label:"週休",color:C.txtM,dim:"rgba(139,147,168,0.15)"},
+  {id:"paid",  label:"年休",color:C.pur, dim:C.purD},
+  {id:"holiday",label:"祝日",color:C.gld,dim:C.gldD},
+];
+const OFF = new Set(["weekly","paid","holiday"]);
+
+function gwt(d,s){if(s[d])return s[d];const w=new Date(d).getDay();return(w===0||w===6)?"weekly":"work";}
+function isOff(d,s){return OFF.has(gwt(d,s));}
+function useLS(k,init){
+  const[v,sv]=useState(()=>{try{return JSON.parse(localStorage.getItem(k))??init;}catch{return init;}});
+  useEffect(()=>{localStorage.setItem(k,JSON.stringify(v));},[k,v]);
+  return[v,sv];
+}
+function todayStr(){
+  const d=new Date();
+  const y=d.getFullYear();
+  const m=String(d.getMonth()+1).padStart(2,"0");
+  const day=String(d.getDate()).padStart(2,"0");
+  return `${y}-${m}-${day}`;
+}
+// 日付を監視して日付が変わったら自動更新するhook
+function useToday(){
+  const[t,st]=useState(todayStr());
+  useEffect(()=>{
+    function schedNext(){
+      const now=new Date();
+      const next=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,5);
+      return setTimeout(()=>{st(todayStr());schedNext();},next-now);
+    }
+    const onVis=()=>{if(document.visibilityState==="visible")st(todayStr());};
+    document.addEventListener("visibilitychange",onVis);
+    const timer=schedNext();
+    return()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",onVis);};
+  },[]);
+  return t;
+}
+function useIsMobile(){
+  const[m,sm]=useState(window.innerWidth<640);
+  useEffect(()=>{const f=()=>sm(window.innerWidth<640);window.addEventListener("resize",f);return()=>window.removeEventListener("resize",f);},[]);
+  return m;
+}
+
+function exportXlsx(date,tasks,notes,sched){
+  const wb=XLSX.utils.book_new();
+  const w=WT.find(x=>x.id===gwt(date,sched));
+  const dt=tasks.filter(t=>t.date===date);
+  const ws1=XLSX.utils.json_to_sheet(dt.length?dt.map(t=>({タイトル:t.title,優先度:t.priority,カテゴリ:t.tag??"",状態:t.done?"完了":"未完了",日付:t.date,勤務区分:w?.label??""})):[{タイトル:"（データなし）",優先度:"",カテゴリ:"",状態:"",日付:date,勤務区分:w?.label??""}]);
+  ws1["!cols"]=[{wch:36},{wch:8},{wch:12},{wch:8},{wch:12},{wch:10}];
+  XLSX.utils.book_append_sheet(wb,ws1,"タスク");
+  const dn=notes.filter(n=>{const d=new Date(n.updatedAt);const nd=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;return nd===date;});
+  const ws2=XLSX.utils.json_to_sheet(dn.length?dn.map(n=>({タイトル:n.title||"無題",カテゴリ:n.tag??"",内容:n.body??"",更新日時:new Date(n.updatedAt).toLocaleString("ja-JP")})):[{タイトル:"（データなし）",カテゴリ:"",内容:"",更新日時:""}]);
+  ws2["!cols"]=[{wch:28},{wch:12},{wch:60},{wch:20}];
+  XLSX.utils.book_append_sheet(wb,ws2,"メモ");
+  XLSX.writeFile(wb,`業務記録_${date}.xlsx`);
+}
+
+// ── Shared small components ───────────────────────────────────────────────────
+function Empty({children}){return <div style={{fontSize:13,color:C.txtD,padding:"8px 0"}}>{children}</div>;}
+function Sec({title,children}){return(
+  <div style={{background:C.sur,border:`1px solid ${C.bor}`,borderRadius:12,padding:"16px"}}>
+    <div style={{fontSize:11,fontWeight:700,letterSpacing:1.5,color:C.txtM,marginBottom:10}}>{title}</div>
+    {children}
+  </div>
+);}
+function WBadge({d,s}){const w=WT.find(x=>x.id===gwt(d,s));if(!w||w.id==="work")return null;return<span style={{fontSize:10,padding:"1px 7px",borderRadius:4,fontWeight:600,background:w.dim,color:w.color,marginLeft:6}}>{w.label}</span>;}
+
+// ── Holiday warning (bottom sheet) ───────────────────────────────────────────
+function HWarn({dateStr,wtLabel,onOk,onNo}){
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.7)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:300}}>
+      <div style={{background:C.sur,border:`1px solid ${C.gld}`,borderRadius:"20px 20px 0 0",padding:"28px 24px 40px",width:"100%",maxWidth:480}}>
+        <div style={{fontSize:24,textAlign:"center",marginBottom:10}}>⚠️</div>
+        <div style={{fontSize:17,fontWeight:700,color:C.txt,textAlign:"center",marginBottom:10}}>休日に登録しようとしています</div>
+        <div style={{fontSize:14,color:C.txtM,textAlign:"center",lineHeight:1.7,marginBottom:28}}>
+          <strong style={{color:C.gld}}>{dateStr}</strong> は <strong style={{color:C.gld}}>「{wtLabel}」</strong> です。<br/>このまま登録しますか？
+        </div>
+        <div style={{display:"flex",gap:10}}>
+          <button onClick={onNo} style={{flex:1,background:"transparent",border:`1px solid ${C.bor}`,borderRadius:12,padding:14,color:C.txtM,fontSize:15,cursor:"pointer"}}>キャンセル</button>
+          <button onClick={onOk} style={{flex:1,background:C.gldD,border:`1px solid ${C.gld}`,borderRadius:12,padding:14,color:C.gld,fontSize:15,fontWeight:700,cursor:"pointer"}}>登録する</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Bottom Nav ────────────────────────────────────────────────────────────────
+function BNav({active,set}){
+  const items=[{id:"dashboard",icon:"⊞",label:"ホーム"},{id:"tasks",icon:"✓",label:"タスク"},{id:"calendar",icon:"▦",label:"カレンダー"},{id:"notes",icon:"≡",label:"メモ"},{id:"settings",icon:"⚙",label:"設定"}];
+  return(
+    <nav style={{position:"fixed",bottom:0,left:0,right:0,height:64,background:C.sur,borderTop:`1px solid ${C.bor}`,display:"flex",zIndex:100}}>
+      {items.map(n=>(
+        <button key={n.id} onClick={()=>set(n.id)} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,border:"none",cursor:"pointer",background:"transparent",color:active===n.id?C.acc:C.txtD,position:"relative"}}>
+          <span style={{fontSize:18}}>{n.icon}</span>
+          <span style={{fontSize:10,fontWeight:active===n.id?700:400}}>{n.label}</span>
+          {active===n.id&&<div style={{position:"absolute",bottom:0,width:24,height:2,background:C.acc,borderRadius:2}}/>}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+// ── Desktop Sidebar ───────────────────────────────────────────────────────────
+function Sidebar({active,set}){
+  const items=[{id:"dashboard",icon:"⊞",label:"ダッシュボード"},{id:"tasks",icon:"✓",label:"タスク"},{id:"calendar",icon:"▦",label:"カレンダー"},{id:"notes",icon:"≡",label:"メモ"},{id:"settings",icon:"⚙",label:"設定"}];
+  return(
+    <aside style={{width:220,background:C.sur,display:"flex",flexDirection:"column",borderRight:`1px solid ${C.bor}`,flexShrink:0}}>
+      <div style={{padding:"28px 24px 20px",borderBottom:`1px solid ${C.bor}`}}>
+        <div style={{fontSize:11,letterSpacing:3,color:C.acc,fontWeight:700,marginBottom:4}}>WORK OS</div>
+        <div style={{fontSize:18,fontWeight:700,color:C.txt}}>業務管理</div>
+      </div>
+      <nav style={{padding:"12px 10px",flex:1}}>
+        {items.map(n=>(
+          <button key={n.id} onClick={()=>set(n.id)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"10px 14px",borderRadius:8,border:"none",cursor:"pointer",background:active===n.id?C.accD:"transparent",color:active===n.id?C.accH:C.txtM,fontSize:14,fontWeight:active===n.id?600:400,marginBottom:2,textAlign:"left"}}>
+            <span style={{fontSize:16,width:20,textAlign:"center",color:active===n.id?C.acc:C.txtD}}>{n.icon}</span>
+            {n.label}
+          </button>
+        ))}
+      </nav>
+      <div style={{padding:"16px 20px",borderTop:`1px solid ${C.bor}`}}>
+        <div style={{fontSize:11,color:C.txtD,fontFamily:FM}}>{new Date().toLocaleDateString("ja-JP",{weekday:"short",month:"short",day:"numeric"})}</div>
+      </div>
+    </aside>
+  );
+}
+
+// ── Dashboard ─────────────────────────────────────────────────────────────────
+function Dashboard({tasks,notes,sched,mob,today}){
+  const tt=tasks.filter(t=>t.date===today);
+  const done=tt.filter(t=>t.done).length;
+  const rn=[...notes].sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,3);
+  const urg=tasks.filter(t=>!t.done&&t.priority==="高").slice(0,4);
+  const tw=WT.find(w=>w.id===gwt(today,sched));
+  return(
+    <div style={{padding:mob?"16px 16px 80px":32,overflow:"auto",flex:1}}>
+      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:4,flexWrap:"wrap"}}>
+        <div style={{fontSize:mob?20:22,fontWeight:700,color:C.txt}}>ダッシュボード</div>
+        {tw&&<span style={{fontSize:12,padding:"3px 10px",borderRadius:6,fontWeight:600,background:tw.dim,color:tw.color}}>本日：{tw.label}</span>}
+      </div>
+      <div style={{fontSize:12,color:C.txtM,marginBottom:20}}>{new Date().toLocaleDateString("ja-JP",{year:"numeric",month:"long",day:"numeric",weekday:"long"})}</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,marginBottom:20}}>
+        {[{l:"本日のタスク",v:`${done}/${tt.length}`,c:C.acc},{l:"緊急タスク",v:urg.length,c:C.red},{l:"メモ",v:notes.length,c:C.txt}].map(x=>(
+          <div key={x.l} style={{background:C.sur,border:`1px solid ${C.bor}`,borderRadius:12,padding:"14px 12px"}}>
+            <div style={{fontSize:10,color:C.txtM,marginBottom:6}}>{x.l}</div>
+            <div style={{fontSize:mob?22:28,fontWeight:700,color:x.c,fontFamily:FM,lineHeight:1}}>{x.v}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{display:"flex",flexDirection:"column",gap:14}}>
+        <Sec title="本日のタスク">
+          {tt.length===0?<Empty>タスクなし</Empty>:tt.map(t=>(
+            <div key={t.id} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0",borderBottom:`1px solid ${C.bor}`}}>
+              <div style={{width:7,height:7,borderRadius:"50%",background:t.done?C.txtD:(PC[t.priority]??C.acc)}}/>
+              <span style={{fontSize:14,color:t.done?C.txtD:C.txt,textDecoration:t.done?"line-through":"none",flex:1}}>{t.title}</span>
+              {t.done&&<span style={{fontSize:11,color:C.grn}}>完了</span>}
+            </div>
+          ))}
+        </Sec>
+        <Sec title="緊急タスク（優先度：高）">
+          {urg.length===0?<Empty>緊急タスクなし</Empty>:urg.map(t=>(
+            <div key={t.id} style={{padding:"10px 0",borderBottom:`1px solid ${C.bor}`}}>
+              <div style={{fontSize:14,color:C.txt,display:"flex",alignItems:"center"}}>{t.title}<WBadge d={t.date} s={sched}/></div>
+              <div style={{fontSize:11,color:C.txtD,marginTop:2}}>{t.date} · {t.tag}</div>
+            </div>
+          ))}
+        </Sec>
+        <Sec title="最近のメモ">
+          {rn.length===0?<Empty>メモなし</Empty>:rn.map(n=>(
+            <div key={n.id} style={{padding:"10px 0",borderBottom:`1px solid ${C.bor}`}}>
+              <div style={{fontSize:14,color:C.txt,fontWeight:600}}>{n.title||"無題"}</div>
+              <div style={{fontSize:12,color:C.txtD,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n.body?.slice(0,60)||"内容なし"}</div>
+            </div>
+          ))}
+        </Sec>
+      </div>
+    </div>
+  );
+}
+
+// ── Task Add Form ─────────────────────────────────────────────────────────────
+function TaskForm({form,sf,tags,sched,onAdd,mob,onClose}){
+  const[ntm,sntm]=useState(false);
+  const[ntv,sntv]=useState("");
+  const inp={background:C.bg,border:`1px solid ${C.bor}`,borderRadius:10,padding:"12px 14px",color:C.txt,fontSize:15,outline:"none",width:"100%"};
+  return(
+    <div style={mob?{position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",display:"flex",alignItems:"flex-end",zIndex:200}:{}}>
+      <div style={{background:C.sur,borderRadius:mob?"20px 20px 0 0":12,border:`1px solid ${C.bor}`,padding:mob?"20px 20px 40px":"18px 20px",width:"100%",boxSizing:"border-box"}}>
+        {mob&&<div style={{width:36,height:4,background:C.bor,borderRadius:2,margin:"0 auto 16px"}}/>}
+        {mob&&<div style={{fontSize:16,fontWeight:700,color:C.txt,marginBottom:16}}>タスクを追加</div>}
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <input value={form.title} onChange={e=>sf(f=>({...f,title:e.target.value}))} onKeyDown={e=>e.key==="Enter"&&onAdd()} placeholder="タスクを入力..." autoFocus={mob} style={inp}/>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+            <div>
+              <div style={{fontSize:11,color:C.txtD,marginBottom:5}}>日付</div>
+              <div style={{display:"flex",alignItems:"center",gap:6}}>
+                <input type="date" value={form.date} onChange={e=>sf(f=>({...f,date:e.target.value}))} style={{...inp,padding:"10px 12px",fontFamily:FM,fontSize:13,flex:1}}/>
+                <WBadge d={form.date} s={sched}/>
+              </div>
+            </div>
+            <div>
+              <div style={{fontSize:11,color:C.txtD,marginBottom:5}}>優先度</div>
+              <select value={form.priority} onChange={e=>sf(f=>({...f,priority:e.target.value}))} style={{...inp,padding:"10px 12px"}}>{PRIS.map(p=><option key={p}>{p}</option>)}</select>
+            </div>
+          </div>
+          <div>
+            <div style={{fontSize:11,color:C.txtD,marginBottom:5}}>カテゴリ</div>
+            {ntm?(
+              <div style={{display:"flex",gap:8}}>
+                <input value={ntv} onChange={e=>sntv(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&ntv.trim()){sf(f=>({...f,tag:ntv.trim()}));sntm(false);sntv("");}}} placeholder="新カテゴリ名" autoFocus style={{...inp,flex:1}}/>
+                <button onClick={()=>{sntm(false);sntv("");}} style={{background:C.bg,border:`1px solid ${C.bor}`,borderRadius:10,padding:"10px 14px",color:C.txtM,cursor:"pointer"}}>✕</button>
+              </div>
+            ):(
+              <div style={{display:"flex",gap:8}}>
+                <select value={form.tag} onChange={e=>sf(f=>({...f,tag:e.target.value}))} style={{...inp,flex:1}}>{tags.map(t=><option key={t}>{t}</option>)}</select>
+                <button onClick={()=>sntm(true)} style={{background:C.accD,border:`1px solid ${C.acc}`,borderRadius:10,padding:"10px 16px",color:C.acc,fontWeight:700,cursor:"pointer",fontSize:16}}>+</button>
+              </div>
+            )}
+          </div>
+          <div style={{display:"flex",gap:10,marginTop:4}}>
+            {mob&&<button onClick={onClose} style={{flex:1,background:"transparent",border:`1px solid ${C.bor}`,borderRadius:12,padding:14,color:C.txtM,fontSize:15,cursor:"pointer"}}>キャンセル</button>}
+            <button onClick={onAdd} style={{flex:2,background:C.acc,color:"#fff",border:"none",borderRadius:12,padding:14,fontSize:15,fontWeight:700,cursor:"pointer"}}>追加する</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Tasks ─────────────────────────────────────────────────────────────────────
+function Tasks({tasks,setTasks,tags,sched,mob,today}){
+  const[form,sf]=useState({title:"",date:today,priority:"中",tag:tags[0]??""});
+  // todayが変わったら（日付変更）、フォームの日付も今日に戻す
+  useEffect(()=>{sf(f=>({...f,date:today}));},[today]);
+  const[filter,setFilter]=useState("all");
+  const[showF,setShowF]=useState(false);
+  const[warn,setWarn]=useState(null);
+  useEffect(()=>{if(!tags.includes(form.tag))sf(f=>({...f,tag:tags[0]??""}));},[tags]);
+  const doAdd=p=>{setTasks(prev=>[...prev,{...p,id:Date.now(),done:false}]);sf(f=>({...f,title:""}));if(mob)setShowF(false);};
+  const add=()=>{if(!form.title.trim())return;if(isOff(form.date,sched)){setWarn({...form});}else{doAdd({...form});}};
+  const toggle=id=>setTasks(prev=>prev.map(t=>t.id===id?{...t,done:!t.done}:t));
+  const remove=id=>setTasks(prev=>prev.filter(t=>t.id!==id));
+  const filtered=tasks.filter(t=>{if(filter==="today")return t.date===today;if(filter==="done")return t.done;if(filter==="active")return!t.done;return true;}).sort((a,b)=>({高:0,中:1,低:2}[a.priority]??1)-({高:0,中:1,低:2}[b.priority]??1));
+  const ww=warn?WT.find(w=>w.id===gwt(warn.date,sched)):null;
+  return(
+    <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      {warn&&<HWarn dateStr={warn.date} wtLabel={ww?.label??"休日"} onOk={()=>{doAdd(warn);setWarn(null);}} onNo={()=>setWarn(null)}/>}
+      {mob&&showF&&<TaskForm form={form} sf={sf} tags={tags} sched={sched} onAdd={add} mob={true} onClose={()=>setShowF(false)}/>}
+      <div style={{padding:mob?"16px 16px 10px":"24px 32px 10px",flexShrink:0}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+          <div style={{fontSize:mob?18:22,fontWeight:700,color:C.txt}}>タスク管理</div>
+          {mob&&<button onClick={()=>setShowF(true)} style={{background:C.acc,color:"#fff",border:"none",borderRadius:20,padding:"8px 18px",fontSize:14,fontWeight:700,cursor:"pointer"}}>＋ 追加</button>}
+        </div>
+        {!mob&&<div style={{marginBottom:16}}><TaskForm form={form} sf={sf} tags={tags} sched={sched} onAdd={add} mob={false} onClose={()=>{}}/></div>}
+        <div style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:4}}>
+          {[["all","すべて"],["today","今日"],["active","未完了"],["done","完了済み"]].map(([v,l])=>(
+            <button key={v} onClick={()=>setFilter(v)} style={{padding:"6px 14px",borderRadius:20,border:"none",cursor:"pointer",fontSize:13,flexShrink:0,background:filter===v?C.accD:C.sur,color:filter===v?C.accH:C.txtM}}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <div style={{flex:1,overflow:"auto",padding:mob?"0 16px 90px":"0 32px 24px"}}>
+        {filtered.length===0&&<div style={{padding:"20px 0",fontSize:14,color:C.txtD}}>タスクなし</div>}
+        <div style={{display:"flex",flexDirection:"column",gap:8}}>
+          {filtered.map(t=>(
+            <div key={t.id} style={{background:C.sur,border:`1px solid ${C.bor}`,borderRadius:12,padding:"14px 16px",display:"flex",alignItems:"center",gap:12,opacity:t.done?0.5:1}}>
+              <button onClick={()=>toggle(t.id)} style={{width:24,height:24,borderRadius:6,flexShrink:0,border:`2px solid ${t.done?C.grn:C.bor}`,background:t.done?C.grn:"transparent",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>
+                {t.done&&<span style={{color:C.bg,fontSize:12,fontWeight:700}}>✓</span>}
+              </button>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:14,color:C.txt,textDecoration:t.done?"line-through":"none",display:"flex",alignItems:"center",flexWrap:"wrap",gap:4}}>{t.title}<WBadge d={t.date} s={sched}/></div>
+                <div style={{fontSize:11,color:C.txtD,marginTop:3,display:"flex",gap:8}}><span style={{fontFamily:FM}}>{t.date}</span><span>{t.tag}</span></div>
+              </div>
+              <span style={{fontSize:11,fontWeight:700,padding:"3px 8px",borderRadius:6,flexShrink:0,background:t.priority==="高"?C.redD:t.priority==="低"?C.grnD:C.gldD,color:PC[t.priority]}}>{t.priority}</span>
+              <button onClick={()=>remove(t.id)} style={{background:"none",border:"none",cursor:"pointer",color:C.txtD,fontSize:18,padding:4,flexShrink:0}}>×</button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Calendar ──────────────────────────────────────────────────────────────────
+function Calendar({tasks,sched,setSched,mob,today}){
+  const[vd,svd]=useState(()=>new Date(today));
+  const[sel,ssel]=useState(null);
+  // todayが変わったら（日付変更）、表示月も今日の月に追従する
+  useEffect(()=>{svd(new Date(today));},[today]);
+  const y=vd.getFullYear(),m=vd.getMonth();
+  const fd=new Date(y,m,1).getDay(),dm=new Date(y,m+1,0).getDate();
+  const cells=[];for(let i=0;i<fd;i++)cells.push(null);for(let d=1;d<=dm;d++)cells.push(d);
+  const tbd={};tasks.forEach(t=>{if(!tbd[t.date])tbd[t.date]=[];tbd[t.date].push(t);});
+  
+  const setDT=(ds,tid)=>{setSched(prev=>{const n={...prev};const dw=new Date(ds).getDay();const def=(dw===0||dw===6)?"weekly":"work";if(tid===def){delete n[ds];}else{n[ds]=tid;}return n;});};
+  const cs=mob?46:90;
+  return(
+    <div style={{flex:1,overflow:"auto",padding:mob?"16px 12px 90px":32}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+        <div style={{fontSize:mob?18:22,fontWeight:700,color:C.txt}}>カレンダー</div>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <button onClick={()=>svd(d=>new Date(d.getFullYear(),d.getMonth()-1,1))} style={{background:"none",border:"none",color:C.txtM,cursor:"pointer",fontSize:22}}>‹</button>
+          <span style={{fontSize:15,color:C.txt,fontWeight:600}}>{y}年{m+1}月</span>
+          <button onClick={()=>svd(d=>new Date(d.getFullYear(),d.getMonth()+1,1))} style={{background:"none",border:"none",color:C.txtM,cursor:"pointer",fontSize:22}}>›</button>
+        </div>
+      </div>
+      <div style={{display:"flex",gap:6,marginBottom:12,flexWrap:"wrap"}}>
+        {WT.map(w=><span key={w.id} style={{fontSize:11,padding:"3px 8px",borderRadius:4,background:w.dim,color:w.color,fontWeight:600}}>{w.label}</span>)}
+      </div>
+      <div style={{background:C.sur,border:`1px solid ${C.bor}`,borderRadius:12,overflow:"hidden"}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",borderBottom:`1px solid ${C.bor}`}}>
+          {["日","月","火","水","木","金","土"].map((d,i)=><div key={d} style={{padding:"10px 0",textAlign:"center",fontSize:11,fontWeight:700,color:i===0?C.red:i===6?C.acc:C.txtM}}>{d}</div>)}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)"}}>
+          {cells.map((d,i)=>{
+            if(!d)return<div key={`e${i}`} style={{minHeight:cs,borderRight:`1px solid ${C.bor}`,borderBottom:`1px solid ${C.bor}`}}/>;
+            const ds=`${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+            const dt=tbd[ds]??[];const it=ds===today;const isl=ds===sel;
+            const w=WT.find(x=>x.id===gwt(ds,sched));const off=isOff(ds,sched);
+            return(
+              <div key={d} onClick={()=>ssel(isl?null:ds)} style={{minHeight:cs,padding:mob?"4px 3px":"6px 8px",borderRight:`1px solid ${C.bor}`,borderBottom:`1px solid ${C.bor}`,background:isl?C.accD:off?"rgba(255,255,255,0.02)":"transparent",cursor:"pointer",position:"relative"}}>
+                {w&&w.id!=="work"&&<div style={{position:"absolute",top:0,left:0,right:0,height:3,background:w.color,opacity:0.7}}/>}
+                <div style={{fontSize:mob?12:13,fontWeight:it?700:400,color:it?C.acc:(i%7===0?C.red:i%7===6?"#7593FF":off?C.txtD:C.txtM),width:mob?22:24,height:mob?22:24,borderRadius:"50%",background:it?C.accD:"transparent",display:"flex",alignItems:"center",justifyContent:"center"}}>{d}</div>
+                {!mob&&w&&w.id!=="work"&&<div style={{fontSize:9,color:w.color,fontWeight:700}}>{w.label}</div>}
+                {!mob&&!off&&dt.slice(0,2).map(t=><div key={t.id} style={{fontSize:10,padding:"2px 5px",borderRadius:3,marginBottom:2,background:t.done?C.grnD:(t.priority==="高"?C.redD:C.accD),color:t.done?C.grn:(t.priority==="高"?C.red:C.acc),whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{t.title}</div>)}
+                {mob&&dt.length>0&&!off&&<div style={{width:6,height:6,borderRadius:"50%",background:C.acc,margin:"2px auto 0"}}/>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {sel&&(
+        <div style={{marginTop:16,background:C.sur,border:`1px solid ${C.bor}`,borderRadius:12,padding:16}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,flexWrap:"wrap",gap:8}}>
+            <div style={{display:"flex",alignItems:"center",gap:8}}>
+              <span style={{fontSize:14,fontWeight:600,color:C.txt}}>{sel}</span>
+              {(()=>{const w=WT.find(x=>x.id===gwt(sel,sched));return w?<span style={{fontSize:12,padding:"2px 8px",borderRadius:4,background:w.dim,color:w.color,fontWeight:600}}>{w.label}</span>:null;})()}
+            </div>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {WT.map(w=>{const cur=gwt(sel,sched);const act=cur===w.id;return(
+                <button key={w.id} onClick={e=>{e.stopPropagation();setDT(sel,w.id);}} style={{fontSize:12,padding:"6px 12px",borderRadius:8,cursor:"pointer",border:`1px solid ${act?w.color:C.bor}`,background:act?w.dim:"transparent",color:act?w.color:C.txtD,fontWeight:act?700:400}}>{w.label}</button>
+              );})}
+            </div>
+          </div>
+          {(tbd[sel]??[]).length===0?<Empty>この日のタスクなし</Empty>:(tbd[sel]??[]).map(t=>(
+            <div key={t.id} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0",borderBottom:`1px solid ${C.bor}`}}>
+              <div style={{width:6,height:6,borderRadius:"50%",background:PC[t.priority]??C.txtD,flexShrink:0}}/>
+              <span style={{fontSize:14,color:t.done?C.txtD:C.txt,flex:1,textDecoration:t.done?"line-through":"none"}}>{t.title}</span>
+              <span style={{fontSize:11,color:C.txtD}}>{t.tag}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Notes ─────────────────────────────────────────────────────────────────────
+function Notes({notes,setNotes,tags,mob}){
+  const[sel,ssel]=useState(null);const[srch,ssrch]=useState("");const[showL,ssL]=useState(true);
+  const add=()=>{const n={id:Date.now(),title:"新しいメモ",body:"",tag:tags[0]??"",updatedAt:Date.now()};setNotes(p=>[n,...p]);ssel(n.id);if(mob)ssL(false);};
+  const upd=(id,f,v)=>setNotes(p=>p.map(n=>n.id===id?{...n,[f]:v,updatedAt:Date.now()}:n));
+  const del=id=>{setNotes(p=>p.filter(n=>n.id!==id));ssel(null);if(mob)ssL(true);};
+  const flt=notes.filter(n=>n.title.toLowerCase().includes(srch.toLowerCase())||n.body.toLowerCase().includes(srch.toLowerCase()));
+  const cur=notes.find(n=>n.id===sel);
+  if(mob){
+    if(!showL&&cur)return(
+      <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <div style={{padding:"14px 16px",borderBottom:`1px solid ${C.bor}`,display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
+          <button onClick={()=>{ssL(true);ssel(null);}} style={{background:"none",border:"none",color:C.acc,fontSize:15,cursor:"pointer",padding:"4px 0"}}>‹ 戻る</button>
+          <input value={cur.title} onChange={e=>upd(cur.id,"title",e.target.value)} style={{flex:1,background:"none",border:"none",outline:"none",fontSize:16,fontWeight:700,color:C.txt}}/>
+          <button onClick={()=>del(cur.id)} style={{background:C.redD,color:C.red,border:"none",borderRadius:8,padding:"6px 12px",fontSize:13,cursor:"pointer"}}>削除</button>
+        </div>
+        <div style={{padding:"8px 16px 4px",borderBottom:`1px solid ${C.bor}`,flexShrink:0}}>
+          <select value={cur.tag} onChange={e=>upd(cur.id,"tag",e.target.value)} style={{background:C.bg,border:`1px solid ${C.bor}`,borderRadius:8,padding:"6px 10px",color:C.txt,fontSize:13,outline:"none"}}>{tags.map(t=><option key={t}>{t}</option>)}</select>
+        </div>
+        <textarea value={cur.body} onChange={e=>upd(cur.id,"body",e.target.value)} placeholder="メモを入力..." style={{flex:1,background:"none",border:"none",outline:"none",resize:"none",padding:16,fontSize:15,color:C.txt,lineHeight:1.8}}/>
+      </div>
+    );
+    return(
+      <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <div style={{padding:"16px 16px 10px",flexShrink:0}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+            <div style={{fontSize:18,fontWeight:700,color:C.txt}}>メモ</div>
+            <button onClick={add} style={{background:C.acc,color:"#fff",border:"none",borderRadius:20,padding:"8px 18px",fontSize:14,fontWeight:700,cursor:"pointer"}}>＋ 新規</button>
+          </div>
+          <input value={srch} onChange={e=>ssrch(e.target.value)} placeholder="検索..." style={{width:"100%",background:C.sur,border:`1px solid ${C.bor}`,borderRadius:10,padding:"11px 14px",color:C.txt,fontSize:14,outline:"none",boxSizing:"border-box"}}/>
+        </div>
+        <div style={{flex:1,overflow:"auto",padding:"0 16px 90px"}}>
+          {flt.length===0&&<div style={{padding:"20px 0",fontSize:14,color:C.txtD}}>メモなし</div>}
+          {flt.map(n=>(
+            <div key={n.id} onClick={()=>{ssel(n.id);ssL(false);}} style={{padding:"14px 16px",marginBottom:8,borderRadius:12,background:C.sur,border:`1px solid ${C.bor}`,cursor:"pointer"}}>
+              <div style={{fontSize:14,fontWeight:600,color:C.txt,marginBottom:4}}>{n.title||"無題"}</div>
+              <div style={{fontSize:12,color:C.txtD,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n.body?.slice(0,60)||"内容なし"}</div>
+              <div style={{fontSize:11,color:C.txtD,marginTop:6}}>{new Date(n.updatedAt).toLocaleDateString("ja-JP")} · {n.tag}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return(
+    <div style={{display:"flex",flex:1,overflow:"hidden"}}>
+      <div style={{width:260,background:C.sur,borderRight:`1px solid ${C.bor}`,display:"flex",flexDirection:"column",flexShrink:0}}>
+        <div style={{padding:"20px 16px 12px",borderBottom:`1px solid ${C.bor}`}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+            <span style={{fontSize:14,fontWeight:700,color:C.txt}}>メモ</span>
+            <button onClick={add} style={{background:C.accD,color:C.acc,border:"none",borderRadius:6,padding:"5px 12px",fontSize:12,fontWeight:600,cursor:"pointer"}}>+ 新規</button>
+          </div>
+          <input value={srch} onChange={e=>ssrch(e.target.value)} placeholder="検索..." style={{width:"100%",background:C.bg,border:`1px solid ${C.bor}`,borderRadius:7,padding:"7px 10px",color:C.txt,fontSize:13,outline:"none",boxSizing:"border-box"}}/>
+        </div>
+        <div style={{flex:1,overflow:"auto"}}>
+          {flt.length===0&&<div style={{padding:16,fontSize:13,color:C.txtD}}>メモなし</div>}
+          {flt.map(n=>(
+            <div key={n.id} onClick={()=>ssel(n.id)} style={{padding:"13px 16px",borderBottom:`1px solid ${C.bor}`,cursor:"pointer",background:sel===n.id?C.accD:"transparent"}}>
+              <div style={{fontSize:13,fontWeight:600,color:sel===n.id?C.accH:C.txt,marginBottom:3,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{n.title||"無題"}</div>
+              <div style={{fontSize:11,color:C.txtD,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{n.body?.slice(0,50)||"内容なし"}</div>
+              <div style={{fontSize:10,color:C.txtD,marginTop:4}}>{new Date(n.updatedAt).toLocaleDateString("ja-JP")} · {n.tag}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      {cur?(
+        <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+          <div style={{padding:"16px 28px",borderBottom:`1px solid ${C.bor}`,display:"flex",alignItems:"center",gap:12}}>
+            <input value={cur.title} onChange={e=>upd(cur.id,"title",e.target.value)} style={{flex:1,background:"none",border:"none",outline:"none",fontSize:20,fontWeight:700,color:C.txt}}/>
+            <select value={cur.tag} onChange={e=>upd(cur.id,"tag",e.target.value)} style={{background:C.bg,border:`1px solid ${C.bor}`,borderRadius:7,padding:"6px 10px",color:C.txt,fontSize:13,outline:"none"}}>{tags.map(t=><option key={t}>{t}</option>)}</select>
+            <button onClick={()=>del(cur.id)} style={{background:C.redD,color:C.red,border:"none",borderRadius:7,padding:"6px 14px",fontSize:13,cursor:"pointer"}}>削除</button>
+          </div>
+          <textarea value={cur.body} onChange={e=>upd(cur.id,"body",e.target.value)} placeholder="メモを入力..." style={{flex:1,background:"none",border:"none",outline:"none",resize:"none",padding:"24px 28px",fontSize:14,color:C.txt,lineHeight:1.8}}/>
+        </div>
+      ):(
+        <div style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:12}}>
+          <div style={{fontSize:32,color:C.txtD}}>≡</div>
+          <div style={{fontSize:14,color:C.txtD}}>メモを選択するか、新規作成してください</div>
+          <button onClick={add} style={{background:C.accD,color:C.acc,border:`1px solid ${C.acc}`,borderRadius:8,padding:"10px 20px",fontSize:14,cursor:"pointer"}}>+ 新しいメモ</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Settings ──────────────────────────────────────────────────────────────────
+function Settings({tags,setTags,tasks,notes,sched,mob,today}){
+  const[nt,snt]=useState("");const[ed,sed]=useState(null);const[xd,sxd]=useState(today);const[xed,sxed]=useState(false);
+  const addT=()=>{const t=nt.trim();if(!t||tags.includes(t))return;setTags(p=>[...p,t]);snt("");};
+  const remT=i=>setTags(p=>p.filter((_,j)=>j!==i));
+  const saveE=()=>{if(!ed)return;const t=ed.value.trim();if(!t)return;setTags(p=>p.map((v,i)=>i===ed.index?t:v));sed(null);};
+  const doX=()=>{exportXlsx(xd,tasks,notes,sched);sxed(true);setTimeout(()=>sxed(false),2500);};
+  const inp={background:C.bg,border:`1px solid ${C.bor}`,borderRadius:10,padding:"12px 14px",color:C.txt,fontSize:15,outline:"none",width:"100%",boxSizing:"border-box"};
+  const dtc=tasks.filter(t=>t.date===xd).length;
+  const dnc=notes.filter(n=>{const d=new Date(n.updatedAt);const nd=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;return nd===xd;}).length;
+  const xw=WT.find(w=>w.id===gwt(xd,sched));
+  return(
+    <div style={{padding:mob?"16px 16px 90px":32,flex:1,overflow:"auto"}}>
+      <div style={{fontSize:mob?18:22,fontWeight:700,color:C.txt,marginBottom:6}}>設定</div>
+      <div style={{fontSize:13,color:C.txtM,marginBottom:24}}>アプリの設定をカスタマイズできます。</div>
+      <div style={{background:C.sur,border:`1px solid ${C.bor}`,borderRadius:14,padding:20,marginBottom:20}}>
+        <div style={{fontSize:14,fontWeight:700,color:C.txt,marginBottom:4}}>Excelエクスポート</div>
+        <div style={{fontSize:13,color:C.txtM,marginBottom:16}}>指定した日付のタスク・メモを .xlsx でダウンロードします。データは外部に送信されません。</div>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14,flexWrap:"wrap"}}>
+          <input type="date" value={xd} onChange={e=>sxd(e.target.value)} style={{...inp,width:"auto",flex:"1 1 140px",fontFamily:FM,fontSize:14}}/>
+          {xw&&<span style={{fontSize:12,padding:"4px 10px",borderRadius:8,background:xw.dim,color:xw.color,fontWeight:600}}>{xw.label}</span>}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+          {[{l:"タスク",n:dtc,c:C.acc},{l:"メモ（更新）",n:dnc,c:C.gld}].map(x=>(
+            <div key={x.l} style={{background:C.bg,border:`1px solid ${C.bor}`,borderRadius:10,padding:"12px 14px"}}>
+              <div style={{fontSize:11,color:C.txtD,marginBottom:4}}>{x.l}</div>
+              <div style={{fontSize:22,fontWeight:700,color:x.n>0?x.c:C.txtD,fontFamily:FM}}>{x.n}<span style={{fontSize:12,color:C.txtD,marginLeft:4}}>件</span></div>
+            </div>
+          ))}
+        </div>
+        <button onClick={doX} style={{width:"100%",background:xed?C.grnD:C.accD,color:xed?C.grn:C.acc,border:`1px solid ${xed?C.grn:C.acc}`,borderRadius:12,padding:14,fontSize:15,fontWeight:700,cursor:"pointer"}}>{xed?"✓ ダウンロード完了":"⬇ Excelで出力"}</button>
+      </div>
+      <div style={{background:C.sur,border:`1px solid ${C.bor}`,borderRadius:14,padding:20}}>
+        <div style={{fontSize:14,fontWeight:700,color:C.txt,marginBottom:4}}>カテゴリ管理</div>
+        <div style={{fontSize:13,color:C.txtM,marginBottom:16}}>タスクやメモで使うカテゴリを追加・編集・削除できます。</div>
+        <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:16}}>
+          {tags.map((tag,i)=>(
+            <div key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 14px",background:C.bg,borderRadius:10,border:`1px solid ${C.bor}`}}>
+              {ed?.index===i?(
+                <>
+                  <input value={ed.value} onChange={e=>sed(x=>({...x,value:e.target.value}))} onKeyDown={e=>{if(e.key==="Enter")saveE();if(e.key==="Escape")sed(null);}} autoFocus style={{...inp,flex:1,padding:"6px 10px",fontSize:14}}/>
+                  <button onClick={saveE} style={{background:C.accD,color:C.acc,border:"none",borderRadius:8,padding:"6px 14px",fontSize:13,fontWeight:600,cursor:"pointer"}}>保存</button>
+                  <button onClick={()=>sed(null)} style={{background:"none",border:"none",color:C.txtD,cursor:"pointer",fontSize:18}}>✕</button>
+                </>
+              ):(
+                <>
+                  <span style={{flex:1,fontSize:15,color:C.txt}}>{tag}</span>
+                  <button onClick={()=>sed({index:i,value:tag})} style={{background:"none",border:"none",color:C.txtM,cursor:"pointer",fontSize:14,padding:"4px 10px"}}>編集</button>
+                  <button onClick={()=>remT(i)} style={{background:"none",border:"none",color:C.red,cursor:"pointer",fontSize:20,opacity:tags.length<=1?0.3:1}} disabled={tags.length<=1}>×</button>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+        <div style={{display:"flex",gap:10}}>
+          <input value={nt} onChange={e=>snt(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addT()} placeholder="新しいカテゴリ名..." style={{...inp,flex:1}}/>
+          <button onClick={addT} style={{background:C.acc,color:"#fff",border:"none",borderRadius:12,padding:"12px 20px",fontSize:15,fontWeight:700,cursor:"pointer",flexShrink:0}}>追加</button>
+        </div>
+        <div style={{marginTop:14,padding:"10px 14px",background:C.accD,borderRadius:10,fontSize:12,color:C.txtM}}>※ カテゴリを削除しても、既存データは保持されます。</div>
+      </div>
+    </div>
+  );
+}
+
+// ── App ───────────────────────────────────────────────────────────────────────
+function App(){
+  const[page,sp]=useState("dashboard");
+  const[tasks,setTasks]=useLS("wos_tasks",[]);
+  const[notes,setNotes]=useLS("wos_notes",[]);
+  const[tags,setTags]=useLS("wos_tags",DTAGS);
+  const[sched,setSched]=useLS("wos_schedule",{});
+  const mob=useIsMobile();
+  const today=useToday();
+  const sh={tasks,notes,tags,sched,mob,today};
+  const pm={
+    dashboard:<Dashboard {...sh}/>,
+    tasks:<Tasks {...sh} setTasks={setTasks}/>,
+    calendar:<Calendar {...sh} setSched={setSched}/>,
+    notes:<Notes {...sh} setNotes={setNotes}/>,
+    settings:<Settings {...sh} setTags={setTags}/>,
+  };
+  return(
+    <div style={{display:"flex",height:"100dvh",background:C.bg,color:C.txt,overflow:"hidden"}}>
+      {!mob&&<Sidebar active={page} set={sp}/>}
+      <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",minWidth:0}}>
+        {mob&&<div style={{padding:"14px 16px 10px",borderBottom:`1px solid ${C.bor}`,flexShrink:0,background:C.sur}}>
+          <div style={{fontSize:11,letterSpacing:3,color:C.acc,fontWeight:700}}>WORK OS</div>
+        </div>}
+        <div style={{flex:1,display:"flex",overflow:"hidden"}}>{pm[page]}</div>
+      </div>
+      {mob&&<BNav active={page} set={sp}/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+
+<script>
+// Register Service Worker for PWA offline support
+if ('serviceWorker' in navigator) {
+  const swCode = `
+    const CACHE = 'workos-v1';
+    const ASSETS = [
+      'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@300;400&display=swap',
+      'https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js',
+    ];
+    self.addEventListener('install', e => {
+      e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS).catch(()=>{})));
+      self.skipWaiting();
+    });
+    self.addEventListener('activate', e => {
+      e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))));
+      self.clients.claim();
+    });
+    self.addEventListener('fetch', e => {
+      e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(res => {
+        if(res && res.status===200 && e.request.url.startsWith('https://')) {
+          const clone = res.clone();
+          caches.open(CACHE).then(c => c.put(e.request, clone));
+        }
+        return res;
+      }).catch(()=>caches.match(e.request))));
+    });
+  `;
+  const blob = new Blob([swCode], {type: 'application/javascript'});
+  const swURL = URL.createObjectURL(blob);
+  navigator.serviceWorker.register(swURL).catch(()=>{});
+}
+</script>
+</body>
+</html>
